@@ -1,0 +1,827 @@
+{
+  "info": {
+    "name": "Website Quản lý Bán hàng Mini — API & Edge Case Tests",
+    "description": "Bộ test đầy đủ cho các luồng nghiệp vụ chính và các ca ngoại lệ (RBAC 401/403, tồn kho, sản phẩm INACTIVE, hủy đơn 2 lần 409, phân quyền đơn hàng của STAFF).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api" },
+    { "key": "adminToken", "value": "" },
+    { "key": "staff1Token", "value": "" },
+    { "key": "staff2Token", "value": "" },
+    { "key": "activeProductId", "value": "1" },
+    { "key": "inactiveProductId", "value": "10" },
+    { "key": "supplierId", "value": "1" },
+    { "key": "staff1OrderId", "value": "" },
+    { "key": "cancelTestOrderId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01. Xác thực (Auth)",
+      "item": [
+        {
+          "name": "Login ADMIN (admin / admin123)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('adminToken', json.data.token);",
+                  "pm.test('Role is ADMIN', () => pm.expect(json.data.user.role).to.eql('ADMIN'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin123\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Login STAFF 1 (staff1 / staff123)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('staff1Token', json.data.token);",
+                  "pm.test('Role is STAFF', () => pm.expect(json.data.user.role).to.eql('STAFF'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"staff1\",\n  \"password\": \"staff123\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Login STAFF 2 (staff2 / staff123)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('staff2Token', json.data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"staff2\",\n  \"password\": \"staff123\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "[EDGE] Login sai mật khẩu -> 401 thông báo chung",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Generic message', () => pm.expect(pm.response.json().message).to.eql('Tên đăng nhập hoặc mật khẩu không đúng'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"wrongpass\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "[EDGE] Gọi API không có token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/products"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Danh mục & Sản phẩm",
+      "item": [
+        {
+          "name": "Lấy danh sách sản phẩm & lưu ID mẫu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const items = pm.response.json().data;",
+                  "const active = items.find(p => p.status === 'ACTIVE' && p.stockQuantity > 5);",
+                  "const inactive = items.find(p => p.status === 'INACTIVE');",
+                  "if (active) pm.collectionVariables.set('activeProductId', String(active.id));",
+                  "if (inactive) pm.collectionVariables.set('inactiveProductId', String(inactive.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/products?limit=50"
+          }
+        },
+        {
+          "name": "[EDGE] Admin sửa trực tiếp stockQuantity -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stockQuantity\": 999\n}"
+            },
+            "url": "{{baseUrl}}/products/{{activeProductId}}"
+          }
+        },
+        {
+          "name": "[EDGE] Xóa danh mục đang có sản phẩm -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/categories/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Luồng Đơn hàng & Ca ngoại lệ kho (BR02–BR10)",
+      "item": [
+        {
+          "name": "[EDGE] Đặt vượt tồn kho (BR03) -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": null,\n  \"items\": [\n    { \"productId\": {{activeProductId}}, \"quantity\": 999999 }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/orders"
+          }
+        },
+        {
+          "name": "[EDGE] Bán sản phẩm INACTIVE (BR02) -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": null,\n  \"items\": [\n    { \"productId\": {{inactiveProductId}}, \"quantity\": 1 }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/orders"
+          }
+        },
+        {
+          "name": "Staff 1 tạo đơn hàng hợp lệ (PENDING)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const order = pm.response.json().data;",
+                  "pm.test('Status is PENDING', () => pm.expect(order.status).to.eql('PENDING'));",
+                  "pm.collectionVariables.set('staff1OrderId', String(order.id));",
+                  "pm.collectionVariables.set('cancelTestOrderId', String(order.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": null,\n  \"note\": \"Đơn kiểm thử Postman bởi staff1\",\n  \"items\": [\n    { \"productId\": {{activeProductId}}, \"quantity\": 2 }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/orders"
+          }
+        },
+        {
+          "name": "[EDGE] Staff 2 xem đơn của Staff 1 -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff2Token}}" }],
+            "url": "{{baseUrl}}/orders/{{staff1OrderId}}"
+          }
+        },
+        {
+          "name": "[EDGE] Staff 2 xác nhận đơn của Staff 1 -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff2Token}}" }],
+            "url": "{{baseUrl}}/orders/{{staff1OrderId}}/confirm"
+          }
+        },
+        {
+          "name": "[EDGE] Staff 2 hủy đơn của Staff 1 -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff2Token}}" }],
+            "url": "{{baseUrl}}/orders/{{staff1OrderId}}/cancel"
+          }
+        },
+        {
+          "name": "Staff 1 xác nhận đơn của chính mình (CONFIRMED + trừ kho)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const order = pm.response.json().data;",
+                  "pm.test('Order is CONFIRMED', () => pm.expect(order.status).to.eql('CONFIRMED'));",
+                  "pm.test('Has confirmedAt', () => pm.expect(order.confirmedAt).to.not.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/orders/{{staff1OrderId}}/confirm"
+          }
+        },
+        {
+          "name": "Staff 1 hủy đơn đã xác nhận (CANCELLED + hoàn kho)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const order = pm.response.json().data;",
+                  "pm.test('Order is CANCELLED', () => pm.expect(order.status).to.eql('CANCELLED'));",
+                  "pm.test('Restored stock flag is true', () => pm.expect(order.restoredStock).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/orders/{{cancelTestOrderId}}/cancel"
+          }
+        },
+        {
+          "name": "[EDGE] Hủy đơn lần 2 (BR07 - cấm hoàn kho 2 lần) -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/orders/{{cancelTestOrderId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04. Nhập kho & Lịch sử kho",
+      "item": [
+        {
+          "name": "Lập phiếu nhập kho (STAFF được phép)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"note\": \"Phiếu nhập kiểm thử Postman\",\n  \"items\": [\n    { \"productId\": {{activeProductId}}, \"quantity\": 5, \"importPrice\": 3500 }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/purchase-receipts"
+          }
+        },
+        {
+          "name": "[EDGE] Nhập kho sản phẩm INACTIVE -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": {{supplierId}},\n  \"items\": [\n    { \"productId\": {{inactiveProductId}}, \"quantity\": 5, \"importPrice\": 12000 }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/purchase-receipts"
+          }
+        },
+        {
+          "name": "Tra cứu lịch sử biến động kho",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/stock-transactions?page=1&limit=15"
+          }
+        },
+        {
+          "name": "[EDGE] Staff kiểm kê điều chỉnh kho (ADJUSTMENT) -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{activeProductId}},\n  \"actualQuantity\": 50,\n  \"reason\": \"Staff thử kiểm kê trái phép\"\n}"
+            },
+            "url": "{{baseUrl}}/stock-transactions/adjust"
+          }
+        },
+        {
+          "name": "Admin kiểm kê điều chỉnh tồn kho (ADJUSTMENT) -> 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Type is ADJUSTMENT', () => pm.expect(pm.response.json().data.transactionType).to.eql('ADJUSTMENT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{activeProductId}},\n  \"actualQuantity\": 50,\n  \"reason\": \"Kiểm kê định kỳ kho cuối tuần\"\n}"
+            },
+            "url": "{{baseUrl}}/stock-transactions/adjust"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05. Kiểm thử phân quyền RBAC (STAFF bị cấm -> 403)",
+      "item": [
+        {
+          "name": "[EDGE] Staff truy cập /api/users -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/users"
+          }
+        },
+        {
+          "name": "[EDGE] Staff thêm danh mục -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Danh mục trái phép\"\n}"
+            },
+            "url": "{{baseUrl}}/categories"
+          }
+        },
+        {
+          "name": "[EDGE] Staff xóa khách hàng -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/customers/4"
+          }
+        },
+        {
+          "name": "[EDGE] Staff thêm nhà cung cấp -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"NCC trái phép\"\n}"
+            },
+            "url": "{{baseUrl}}/suppliers"
+          }
+        },
+        {
+          "name": "[EDGE] Staff xem thống kê doanh thu -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/reports/revenue"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06. Thống kê doanh thu (ADMIN)",
+      "item": [
+        {
+          "name": "Admin xem báo cáo doanh thu 7 ngày qua -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('Has report fields', () => {",
+                  "  pm.expect(data).to.have.property('totalRevenue');",
+                  "  pm.expect(data).to.have.property('totalDiscount');",
+                  "  pm.expect(data).to.have.property('totalCost');",
+                  "  pm.expect(data).to.have.property('totalGrossProfit');",
+                  "  pm.expect(data).to.have.property('grossMarginPercent');",
+                  "  pm.expect(data).to.have.property('totalOrders');",
+                  "  pm.expect(data).to.have.property('averageOrderValue');",
+                  "  pm.expect(data).to.have.property('dailyRevenue');",
+                  "  pm.expect(data).to.have.property('topProducts');",
+                  "  pm.expect(data).to.have.property('salesPerformance');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/reports/revenue"
+          }
+        },
+        {
+          "name": "[EDGE] Báo cáo doanh thu fromDate > toDate -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/reports/revenue?fromDate=2026-12-31&toDate=2026-12-01"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07. Khuyến mại & Chiết khấu phân quyền",
+      "item": [
+        {
+          "name": "Lấy danh sách mã khuyến mại đang áp dụng -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{staff1Token}}" }],
+            "url": "{{baseUrl}}/promotions?activeOnly=true"
+          }
+        },
+        {
+          "name": "Kiểm tra áp dụng mã GIAM10 cho đơn 200.000đ -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Discount is 20000', () => pm.expect(pm.response.json().data.discountAmount).to.eql(20000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"GIAM10\",\n  \"subtotalAmount\": 200000\n}"
+            },
+            "url": "{{baseUrl}}/promotions/validate"
+          }
+        },
+        {
+          "name": "[EDGE] Staff tạo mã khuyến mại -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"TRAIPHEP\",\n  \"name\": \"Mã trái phép\",\n  \"discountType\": \"PERCENT\",\n  \"discountValue\": 20,\n  \"startDate\": \"2026-01-01\",\n  \"endDate\": \"2027-12-31\"\n}"
+            },
+            "url": "{{baseUrl}}/promotions"
+          }
+        },
+        {
+          "name": "[EDGE] Staff chiết khấu trực tiếp vượt 10% -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{staff1Token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": null,\n  \"manualDiscountPercent\": 15,\n  \"items\": [\n    { \"productId\": {{activeProductId}}, \"quantity\": 1 }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/orders"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# ==================== ENVIRONMENT & SECRETS ====================
+.env
+.env.local
+.env.*.local
+**/.env
+*.pem
+*.key
+
+# ==================== DEPENDENCIES & BUILD ====================
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+.vite/
+
+# ==================== USER UPLOADS & LOGS ====================
+mini-sales-app/backend/uploads/*
+!mini-sales-app/backend/uploads/.gitkeep
+*.log
+npm-debug.log*
+
+# ==================== ARCHIVES & TEMP FILES ====================
+*.zip
+*.rar
+*.7z
+~$*.docx
+~$*.xlsx
+~$*.pptx
+*.tmp
+
+# ==================== OS & IDE ====================
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

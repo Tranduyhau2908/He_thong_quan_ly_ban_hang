@@ -1,0 +1,317 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum StockTransactionType {
+  IMPORT
+  SALE
+  CANCEL_RETURN
+  ADJUSTMENT
+}
+
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+
+enum PaymentMethod {
+  CASH
+  COD
+  VIETQR
+}
+
+enum ChatConversationStatus {
+  OPEN
+  CLOSED
+}
+
+enum ChatSenderType {
+  CUSTOMER
+  STAFF
+  SYSTEM
+}
+
+model User {
+  id               Int      @id @default(autoincrement())
+  username         String   @unique @db.VarChar(50)
+  passwordHash     String   @map("password_hash") @db.VarChar(255)
+  fullName         String   @map("full_name") @db.VarChar(100)
+  role             Role     @default(STAFF)
+  isActive         Boolean  @default(true) @map("is_active")
+  monthlyKpiTarget Decimal  @default(0) @map("monthly_kpi_target") @db.Decimal(14, 2)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  orders                Order[]
+  purchaseReceipts      PurchaseReceipt[]
+  stockTransactions     StockTransaction[]
+  assignedConversations ChatConversation[] @relation("AssignedChatStaff")
+  chatMessages          ChatMessage[]      @relation("ChatMessageSender")
+
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model Category {
+  id          Int       @id @default(autoincrement())
+  name        String    @unique @db.VarChar(100)
+  description String?   @db.VarChar(255)
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id            Int           @id @default(autoincrement())
+  sku           String        @unique @db.VarChar(50)
+  name          String        @db.VarChar(150)
+  categoryId    Int           @map("category_id")
+  unit          String        @db.VarChar(30)
+  costPrice     Decimal       @map("cost_price") @db.Decimal(12, 2)
+  salePrice     Decimal       @map("sale_price") @db.Decimal(12, 2)
+  stockQuantity Int           @default(0) @map("stock_quantity")
+  imageUrl      String?       @map("image_url") @db.VarChar(500)
+  status        ProductStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  category               Category                @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  orderDetails           OrderDetail[]
+  purchaseReceiptDetails PurchaseReceiptDetail[]
+  stockTransactions      StockTransaction[]
+
+  @@index([name])
+  @@index([categoryId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("products")
+}
+
+model Customer {
+  id        Int      @id @default(autoincrement())
+  fullName  String   @map("full_name") @db.VarChar(100)
+  phone     String?  @unique @db.VarChar(20)
+  email     String?  @db.VarChar(100)
+  address   String?  @db.VarChar(255)
+  note      String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  orders Order[]
+
+  @@index([fullName])
+  @@index([createdAt])
+  @@map("customers")
+}
+
+model Order {
+  id             Int         @id @default(autoincrement())
+  orderCode      String      @unique @map("order_code") @db.VarChar(30)
+  customerId     Int?        @map("customer_id")
+  userId         Int         @map("user_id")
+  status         OrderStatus   @default(PENDING)
+  paymentMethod  PaymentMethod @default(CASH) @map("payment_method")
+  subtotalAmount Decimal       @default(0) @map("subtotal_amount") @db.Decimal(14, 2)
+  discountAmount Decimal     @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  totalAmount    Decimal     @map("total_amount") @db.Decimal(14, 2)
+  promotionId    Int?        @map("promotion_id")
+  promotionCode  String?     @map("promotion_code") @db.VarChar(30)
+  orderDate      DateTime    @default(now()) @map("order_date")
+  confirmedAt    DateTime?   @map("confirmed_at")
+  cancelledAt    DateTime?   @map("cancelled_at")
+  note           String?     @db.VarChar(255)
+
+  customer          Customer?          @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  user              User               @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  promotion         Promotion?         @relation(fields: [promotionId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  orderDetails      OrderDetail[]
+  stockTransactions StockTransaction[]
+
+  @@index([status])
+  @@index([confirmedAt])
+  @@index([orderDate])
+  @@index([customerId])
+  @@index([userId])
+  @@index([promotionId])
+  @@map("orders")
+}
+
+model Promotion {
+  id                Int          @id @default(autoincrement())
+  code              String       @unique @db.VarChar(30)
+  name              String       @db.VarChar(150)
+  discountType      DiscountType @map("discount_type")
+  discountValue     Decimal      @map("discount_value") @db.Decimal(12, 2)
+  minOrderAmount    Decimal      @default(0) @map("min_order_amount") @db.Decimal(14, 2)
+  maxDiscountAmount Decimal?     @map("max_discount_amount") @db.Decimal(14, 2)
+  startDate         DateTime     @map("start_date")
+  endDate           DateTime     @map("end_date")
+  usageLimit        Int?         @map("usage_limit")
+  usedCount         Int          @default(0) @map("used_count")
+  isActive          Boolean      @default(true) @map("is_active")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  orders Order[]
+
+  @@index([isActive])
+  @@index([startDate, endDate])
+  @@map("promotions")
+}
+
+model OrderDetail {
+  id        Int     @id @default(autoincrement())
+  orderId   Int     @map("order_id")
+  productId Int     @map("product_id")
+  quantity  Int
+  costPrice Decimal @default(0) @map("cost_price") @db.Decimal(12, 2)
+  unitPrice Decimal @map("unit_price") @db.Decimal(12, 2)
+  lineTotal Decimal @map("line_total") @db.Decimal(14, 2)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+  @@map("order_details")
+}
+
+model Supplier {
+  id      Int     @id @default(autoincrement())
+  name    String  @db.VarChar(150)
+  phone   String? @db.VarChar(20)
+  email   String? @db.VarChar(100)
+  address String? @db.VarChar(255)
+
+  purchaseReceipts PurchaseReceipt[]
+
+  @@index([name])
+  @@index([phone])
+  @@map("suppliers")
+}
+
+model PurchaseReceipt {
+  id          Int      @id @default(autoincrement())
+  receiptCode String   @unique @map("receipt_code") @db.VarChar(30)
+  supplierId  Int      @map("supplier_id")
+  userId      Int      @map("user_id")
+  receiptDate DateTime @default(now()) @map("receipt_date")
+  totalAmount Decimal  @map("total_amount") @db.Decimal(14, 2)
+  note        String?  @db.VarChar(255)
+
+  supplier          Supplier                @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  details           PurchaseReceiptDetail[]
+  stockTransactions StockTransaction[]
+
+  @@index([receiptDate])
+  @@index([supplierId])
+  @@index([userId])
+  @@map("purchase_receipts")
+}
+
+model PurchaseReceiptDetail {
+  id          Int     @id @default(autoincrement())
+  receiptId   Int     @map("receipt_id")
+  productId   Int     @map("product_id")
+  quantity    Int
+  importPrice Decimal @map("import_price") @db.Decimal(12, 2)
+  lineTotal   Decimal @map("line_total") @db.Decimal(14, 2)
+
+  receipt PurchaseReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([receiptId])
+  @@index([productId])
+  @@map("purchase_receipt_details")
+}
+
+model StockTransaction {
+  id              Int                  @id @default(autoincrement())
+  productId       Int                  @map("product_id")
+  transactionType StockTransactionType @map("transaction_type")
+  quantityChange  Int                  @map("quantity_change")
+  quantityAfter   Int                  @map("quantity_after")
+  reason          String?              @db.VarChar(255)
+  orderId         Int?                 @map("order_id")
+  receiptId       Int?                 @map("receipt_id")
+  userId          Int                  @map("user_id")
+  createdAt       DateTime             @default(now()) @map("created_at")
+
+  product Product          @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  order   Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  receipt PurchaseReceipt? @relation(fields: [receiptId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  user    User             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([productId])
+  @@index([transactionType])
+  @@index([createdAt])
+  @@index([orderId])
+  @@index([receiptId])
+  @@index([userId])
+  @@map("stock_transactions")
+}
+
+model ChatConversation {
+  id                  Int                    @id @default(autoincrement())
+  sessionKey          String                 @unique @map("session_key") @db.VarChar(64)
+  customerName        String                 @map("customer_name") @db.VarChar(100)
+  customerPhone       String?                @map("customer_phone") @db.VarChar(20)
+  status              ChatConversationStatus @default(OPEN)
+  assignedUserId      Int?                   @map("assigned_user_id")
+  unreadStaffCount    Int                    @default(0) @map("unread_staff_count")
+  unreadCustomerCount Int                    @default(0) @map("unread_customer_count")
+  lastMessagePreview  String?                @map("last_message_preview") @db.VarChar(255)
+  lastMessageAt       DateTime               @default(now()) @map("last_message_at")
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+
+  assignedUser User?         @relation("AssignedChatStaff", fields: [assignedUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  messages     ChatMessage[]
+
+  @@index([status])
+  @@index([customerPhone])
+  @@index([lastMessageAt])
+  @@index([assignedUserId])
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  id             Int            @id @default(autoincrement())
+  conversationId Int            @map("conversation_id")
+  senderType     ChatSenderType @map("sender_type")
+  senderUserId   Int?           @map("sender_user_id")
+  senderName     String         @map("sender_name") @db.VarChar(100)
+  content        String         @db.Text
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  senderUser   User?            @relation("ChatMessageSender", fields: [senderUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([senderUserId])
+  @@map("chat_messages")
+}
